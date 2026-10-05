@@ -6,6 +6,7 @@ import { functions, db } from "../firebase";
 import { useAuth } from "../hooks/useAuth";
 import { Card, Field, Input, Button, Chip, EmptyState } from "../components/ui";
 import { Markdown } from "../components/Markdown";
+import { toLocalDateString } from "../types";
 
 interface AdviceResult {
   advice: string;
@@ -14,13 +15,13 @@ interface AdviceResult {
 }
 
 function defaultStartDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toLocalDateString();
 }
 
 function defaultEndDate(): string {
   const d = new Date();
   d.setDate(d.getDate() + 6);
-  return d.toISOString().slice(0, 10);
+  return toLocalDateString(d);
 }
 
 const CONDITION_OPTIONS = [

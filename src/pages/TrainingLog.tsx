@@ -4,7 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useTrainings } from "../hooks/useTrainings";
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../firebase";
-import { Training, TrainingType, TRAINING_TYPE_OPTIONS, formatTime, parseTimeToSec } from "../types";
+import { Training, TrainingType, TRAINING_TYPE_OPTIONS, formatTime, parseTimeToSec, toLocalDateString } from "../types";
 import {
   Card,
   Field,
@@ -41,7 +41,7 @@ export function TrainingLog() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(toLocalDateString());
   const [type, setType] = useState<TrainingType>("jog");
   const [distance, setDistance] = useState("");
   const [duration, setDuration] = useState("");
@@ -60,7 +60,7 @@ export function TrainingLog() {
 
   const resetForm = () => {
     setEditingId(null);
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(toLocalDateString());
     setType("jog");
     setDistance("");
     setDuration("");

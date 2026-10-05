@@ -58,6 +58,14 @@ export function calcAge(birthDate: string): number {
   return age;
 }
 
+// ローカル時刻でのYYYY-MM-DD。toISOString()はUTCのためJST 0〜9時に前日になる
+export function toLocalDateString(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export type GoalType = "marathon" | "trail";
 // トレラン目標の型: タイムが大会をまたいで比較できないため、完走（関門内）が基本
 export type TrailTargetType = "finish" | "time";
@@ -90,7 +98,7 @@ export function sortGoalsByTargetDate(goals: Goal[]): Goal[] {
 }
 
 export function getNearestGoal(goals: Goal[]): Goal | undefined {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = toLocalDateString();
   const future = goals.filter((g) => g.targetDate >= today);
   if (future.length > 0) return sortGoalsByTargetDate(future)[0];
   const sorted = sortGoalsByTargetDate(goals);

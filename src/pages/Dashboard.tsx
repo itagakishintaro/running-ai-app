@@ -4,7 +4,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useProfile } from "../hooks/useProfile";
 import { useGoals } from "../hooks/useGoals";
 import { useTrainings } from "../hooks/useTrainings";
-import { formatTime, getNearestGoal, isTrailGoal } from "../types";
+import { formatTime, getNearestGoal, isTrailGoal, toLocalDateString } from "../types";
 import { Card } from "../components/ui";
 
 export function Dashboard() {
@@ -15,10 +15,10 @@ export function Dashboard() {
 
   const recentTrainings = trainings.slice(0, 5);
   const totalDistanceThisMonth = trainings
-    .filter((t) => t.date.startsWith(new Date().toISOString().slice(0, 7)))
+    .filter((t) => t.date.startsWith(toLocalDateString().slice(0, 7)))
     .reduce((sum, t) => sum + t.distanceKm, 0);
   const trainingCountThisMonth = trainings.filter((t) =>
-    t.date.startsWith(new Date().toISOString().slice(0, 7))
+    t.date.startsWith(toLocalDateString().slice(0, 7))
   ).length;
 
   const nearestGoal = getNearestGoal(goals);

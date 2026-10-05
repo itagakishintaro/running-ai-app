@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { useProfile } from "../hooks/useProfile";
-import { Gender, calcAge, PREFECTURES } from "../types";
+import { Gender, calcAge, PREFECTURES, toLocalDateString } from "../types";
 import { Card, Field, Input, Select, Button, EmptyState } from "../components/ui";
 
 export function Profile() {
@@ -71,7 +71,7 @@ export function Profile() {
               value={birthDate}
               onChange={(e) => setBirthDate(e.target.value)}
               required
-              max={new Date().toISOString().slice(0, 10)}
+              max={toLocalDateString()}
             />
           </Field>
           <Field label="性別">
