@@ -3,6 +3,7 @@ import * as crypto from "crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { ExtractedRace, RaceSource } from "./types";
 import { PREFECTURES } from "./prefectures";
+import { addDays, jstToday } from "../jstDate";
 import { sportsentry } from "./sources/sportsentry";
 import { runnetRuntes } from "./sources/runnetRuntes";
 import { runnersBible } from "./sources/runnersBible";
@@ -374,7 +375,7 @@ export async function collectRaces(apiKey: string): Promise<CollectionSummary> {
   }
 
   // 開催日が30日以上過去の大会を削除
-  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const cutoff = addDays(jstToday(), -30);
   const oldSnap = await db.collection("races").where("date", "<", cutoff).limit(400).get();
   if (!oldSnap.empty) {
     const batch = db.batch();

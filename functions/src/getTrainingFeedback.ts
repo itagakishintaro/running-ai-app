@@ -3,6 +3,7 @@ import { defineSecret } from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import Anthropic from "@anthropic-ai/sdk";
 import { describeGoal, GoalDoc } from "./goalLabel";
+import { jstToday, toJstDateString } from "./jstDate";
 
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
 
@@ -60,7 +61,7 @@ function dateStringFromTimestampLike(value: unknown): string | null {
       : null;
 
   if (!(maybeDate instanceof Date) || isNaN(maybeDate.getTime())) return null;
-  return maybeDate.toISOString().slice(0, 10);
+  return toJstDateString(maybeDate);
 }
 
 const typeLabel: Record<string, string> = {
@@ -115,7 +116,7 @@ export const getTrainingFeedback = onCall(
     // LLMに与えていなかったため、古いメニューを現行プランと誤認して比較してしまっていた。
     // ここで対象期間と今回のトレーニング日をコードで突き合わせ、有効なメニューのときだけ
     // 比較させる（日付は YYYY-MM-DD 文字列なので辞書順比較が日付比較として成立する）。
-    const today = new Date().toISOString().slice(0, 10);
+    const today = jstToday();
     const adviceData = adviceSnap.exists ? adviceSnap.data()! : null;
     const proposedMenu = (adviceData?.advice as string) ?? "";
     const storedMenuStartDate = adviceData?.menuStartDate;

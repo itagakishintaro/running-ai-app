@@ -4,6 +4,7 @@ import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
 import Anthropic from "@anthropic-ai/sdk";
 import { describeGoal, GoalDoc } from "./goalLabel";
+import { addDays, calcAge, jstToday } from "./jstDate";
 
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
 
@@ -33,17 +34,6 @@ function withWeekday(dateStr: string): string {
   return `${dateStr}（${WEEKDAYS[d.getUTCDay()]}）`;
 }
 
-function calcAge(birthDate: string): number {
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  const hasBirthdayPassed =
-    today.getMonth() > birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() >= birth.getDate());
-  if (!hasBirthdayPassed) age--;
-  return age;
-}
-
 export const getTrainingAdvice = onCall(
   // max_tokens拡大に伴いClaudeの生成が60秒(デフォルト)を超えることがあるため延長。
   // クライアント側(httpsCallableのtimeoutオプション)も合わせて延長すること。
@@ -58,11 +48,9 @@ export const getTrainingAdvice = onCall(
     };
     if (!userId) throw new HttpsError("invalid-argument", "userId is required");
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = jstToday();
     const menuStart = startDate ?? today;
-    const menuEndDate = new Date(menuStart);
-    menuEndDate.setDate(menuEndDate.getDate() + 6);
-    const menuEnd = endDate ?? menuEndDate.toISOString().slice(0, 10);
+    const menuEnd = endDate ?? addDays(menuStart, 6);
 
     // メニュー対象期間の各日付と曜日をコードで確定し、LLMが曜日を自前計算しないようにする。
     const menuDateLines: string[] = [];
@@ -94,9 +82,7 @@ export const getTrainingAdvice = onCall(
     const profile = profileSnap.data()!;
 
     // 直近30日のトレーニングを取得
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const dateStr = thirtyDaysAgo.toISOString().slice(0, 10);
+    const dateStr = addDays(today, -30);
 
     const trainingsSnap = await db
       .collection(`users/${userId}/trainings`)

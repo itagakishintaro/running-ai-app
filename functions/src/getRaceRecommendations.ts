@@ -4,22 +4,12 @@ import * as admin from "firebase-admin";
 import Anthropic from "@anthropic-ai/sdk";
 import { nearbyPrefectures } from "./races/prefectures";
 import { describeGoal, GoalDoc } from "./goalLabel";
+import { calcAge, jstToday, toJstDateString } from "./jstDate";
 
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
 
 function genderLabel(g: string): string {
   return g === "male" ? "男性" : g === "female" ? "女性" : "その他";
-}
-
-function calcAge(birthDate: string): number {
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  const hasBirthdayPassed =
-    today.getMonth() > birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() >= birth.getDate());
-  if (!hasBirthdayPassed) age--;
-  return age;
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -117,7 +107,7 @@ export const getRaceRecommendations = onCall(
       );
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = jstToday();
 
     // 対象時期: 開始は「指定月の1日と本日の遅い方」、終了は指定月の末日（未指定なら制限なし）
     const rangeStart = validFrom && `${validFrom}-01` > today ? `${validFrom}-01` : today;
@@ -241,7 +231,7 @@ ${validFrom || validTo
   ? `ユーザーは ${validFrom ?? "現在"} 〜 ${validTo ?? "指定なし"} の時期の大会を希望しています。この場合は目標日との近さよりも指定時期内での適合を優先し、期間が複数月にわたるときは開催月が偏らないよう分散して提案してください（毎月レースに出たいというニーズにも応えられるように）。`
   : "時期の指定はありません。目標日から逆算して最適なタイミングの大会を提案してください。"}
 
-【候補大会リスト（当アプリが収集した大会DBより。データ取得日: ${lastRunAt ? lastRunAt.toISOString().slice(0, 10) : "不明"}）】
+【候補大会リスト（当アプリが収集した大会DBより。データ取得日: ${lastRunAt ? toJstDateString(lastRunAt) : "不明"}）】
 ${candidateLines}
 
 上記の候補大会リストの中から、ユーザーに最適な大会を3件選んで提案してください。

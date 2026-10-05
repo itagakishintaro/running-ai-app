@@ -4,6 +4,7 @@ import * as logger from "firebase-functions/logger";
 import * as admin from "firebase-admin";
 import Anthropic from "@anthropic-ai/sdk";
 import { describeGoal, GoalDoc } from "./goalLabel";
+import { addDays, calcAge, jstToday } from "./jstDate";
 
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
 
@@ -20,17 +21,6 @@ function formatTime(totalSec: number): string {
 
 function genderLabel(g: string): string {
   return g === "male" ? "男性" : g === "female" ? "女性" : "その他";
-}
-
-function calcAge(birthDate: string): number {
-  const today = new Date();
-  const birth = new Date(birthDate);
-  let age = today.getFullYear() - birth.getFullYear();
-  const hasBirthdayPassed =
-    today.getMonth() > birth.getMonth() ||
-    (today.getMonth() === birth.getMonth() && today.getDate() >= birth.getDate());
-  if (!hasBirthdayPassed) age--;
-  return age;
 }
 
 const typeLabel: Record<string, string> = {
@@ -109,12 +99,10 @@ export const getProgressReview = onCall(
 
     const profile = profileSnap.data()!;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = jstToday();
 
     // 取得範囲: 最大52週（364日）まで遡る
-    const oneYearAgo = new Date();
-    oneYearAgo.setDate(oneYearAgo.getDate() - 364);
-    const oneYearAgoStr = oneYearAgo.toISOString().slice(0, 10);
+    const oneYearAgoStr = addDays(today, -364);
 
     const trainingsSnap = await db
       .collection(`users/${userId}/trainings`)
@@ -200,9 +188,7 @@ export const getProgressReview = onCall(
     ].join("\n");
 
     // ---- 直近2週間の詳細 ----
-    const twoWeeksAgo = new Date();
-    twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 13);
-    const twoWeeksAgoStr = twoWeeksAgo.toISOString().slice(0, 10);
+    const twoWeeksAgoStr = addDays(today, -13);
 
     const recent = trainings.filter((t) => t.date >= twoWeeksAgoStr);
     const recentDetail =
