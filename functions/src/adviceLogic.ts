@@ -18,6 +18,8 @@ export interface AdviceInput {
   // 旧クライアントとの互換性のため受け取るが、レベル判定には使用しない。
   experienceLevel?: unknown;
   athleteFeedback?: unknown;
+  revisionFeedback?: unknown;
+  revisionBaseAdvice?: unknown;
 }
 
 export interface NormalizedAdviceInput {
@@ -27,6 +29,8 @@ export interface NormalizedAdviceInput {
   condition: Condition;
   isReturning: boolean;
   athleteFeedback: string;
+  revisionFeedback: string;
+  revisionBaseAdvice: string;
 }
 
 export interface TrainingLike {
@@ -109,7 +113,23 @@ export function normalizeAdviceInput(input: AdviceInput, today: string): Normali
     throw new Error("フィードバックの形式が正しくありません");
   }
   const athleteFeedback = (input.athleteFeedback ?? "").trim();
-  if (athleteFeedback.length > 1000) throw new Error("フィードバックは1000文字以内にしてください");
+  if (athleteFeedback.length > 1000) throw new Error("事前の補足は1000文字以内にしてください");
+
+  if (input.revisionFeedback !== undefined && typeof input.revisionFeedback !== "string") {
+    throw new Error("メニュー修正フィードバックの形式が正しくありません");
+  }
+  const revisionFeedback = (input.revisionFeedback ?? "").trim();
+  if (revisionFeedback.length > 1000) {
+    throw new Error("メニュー修正フィードバックは1000文字以内にしてください");
+  }
+
+  if (input.revisionBaseAdvice !== undefined && typeof input.revisionBaseAdvice !== "string") {
+    throw new Error("修正元メニューの形式が正しくありません");
+  }
+  const revisionBaseAdvice = input.revisionBaseAdvice ?? "";
+  if (revisionBaseAdvice.length > 10_000) {
+    throw new Error("修正元メニューが長すぎます。ページを再読み込みしてください");
+  }
 
   return {
     startDate,
@@ -118,6 +138,8 @@ export function normalizeAdviceInput(input: AdviceInput, today: string): Normali
     condition: condition as Condition,
     isReturning,
     athleteFeedback,
+    revisionFeedback,
+    revisionBaseAdvice,
   };
 }
 
@@ -169,14 +191,15 @@ export function summarizeTrainingLoad(trainings: TrainingLike[], today: string):
   ).size;
   const qualityTypes = new Set(["interval", "tempo", "pace", "buildup"]);
   const qualitySessionCount = validRuns.filter((training) => qualityTypes.has(String(training.type))).length;
-  const averageWeeklyDistanceKm = totalDistanceKm / 8;
-  const averageRunsPerWeek = validRuns.length / 8;
+  const activeWeekCount = Math.max(activeWeeks, 1);
+  const averageWeeklyDistanceKm = totalDistanceKm / activeWeekCount;
+  const averageRunsPerWeek = validRuns.length / activeWeekCount;
 
   let observedLevel: TrainingLoadSummary["observedLevel"] = "beginner";
   const hasRecentBase = recentSevenDayDistanceKm >= averageWeeklyDistanceKm * 0.4;
   if (hasRecentBase && activeWeeks >= 6 && averageRunsPerWeek >= 4 && averageWeeklyDistanceKm >= 40) {
     observedLevel = "advanced";
-  } else if (hasRecentBase && activeWeeks >= 4 && averageRunsPerWeek >= 3 && averageWeeklyDistanceKm >= 20) {
+  } else if (hasRecentBase && activeWeeks >= 3 && averageRunsPerWeek >= 2 && averageWeeklyDistanceKm >= 10) {
     observedLevel = "intermediate";
   }
 
@@ -190,6 +213,59 @@ export function summarizeTrainingLoad(trainings: TrainingLike[], today: string):
     longestRunKm: roundOne(longestRunKm),
     qualitySessionCount,
     observedLevel,
+  };
+}
+
+export interface WeeklyVolumeRange {
+  lowerKm: number;
+  upperKm: number;
+  basis: "recent-and-average" | "average-after-gap";
+}
+
+export function recommendWeeklyVolumeRange(
+  load: TrainingLoadSummary,
+  condition: Condition,
+  isReturning: boolean
+): WeeklyVolumeRange | null {
+  if (load.averageWeeklyDistanceKm <= 0) return null;
+
+  const hasRecentRunning = load.recentSevenDayDistanceKm > 0;
+  const recentRatio = load.recentSevenDayDistanceKm / load.averageWeeklyDistanceKm;
+  let baseline: number;
+  let basis: WeeklyVolumeRange["basis"];
+  if (recentRatio >= 0.75) {
+    baseline = Math.min(
+      load.recentSevenDayDistanceKm * 1.1,
+      load.averageWeeklyDistanceKm * 1.05
+    );
+    basis = "recent-and-average";
+  } else if (hasRecentRunning) {
+    // 過去平均より大幅に少ない週は、直近実績から段階的に戻す。
+    baseline = Math.min(
+      load.averageWeeklyDistanceKm * 0.65,
+      load.recentSevenDayDistanceKm * 1.2 + 2
+    );
+    basis = "average-after-gap";
+  } else {
+    baseline = load.averageWeeklyDistanceKm * 0.4;
+    basis = "average-after-gap";
+  }
+
+  let lowerFactor = 0.9;
+  let upperFactor = 1.05;
+  if (isReturning || condition === "悪い" || condition === "最悪") {
+    lowerFactor = 0.5;
+    upperFactor = 0.75;
+  } else if (condition === "良い" || condition === "絶好調") {
+    lowerFactor = 0.95;
+    upperFactor = 1.1;
+  }
+
+  const roundHalf = (value: number) => Math.round(value * 2) / 2;
+  return {
+    lowerKm: roundHalf(baseline * lowerFactor),
+    upperKm: roundHalf(baseline * upperFactor),
+    basis,
   };
 }
 
@@ -240,16 +316,16 @@ export function inferGoalLevel(goals: GoalLevelInput[]): TrainingLoadSummary["ob
   return inferred;
 }
 
-// 現在タイムによる走力と、直近8週間の負荷耐性のうち安全側を採用する。
-// 故障・病気・長期休養からの再開はデータだけで分からないため、チェック時は必ず再開期を優先する。
+// 現在タイムはペース設定の参考にし、練習負荷の上限は直近8週間の負荷耐性で決める。
+// 速さと負荷耐性は別物なので、遅い現在タイムだけを理由に継続ランナーを初心者扱いしない。
+// 故障・病気・長期休養からの再開は、チェック時に必ず再開期を優先する。
 export function computeEffectiveLevel(
-  goalLevel: TrainingLoadSummary["observedLevel"] | null,
+  _goalLevel: TrainingLoadSummary["observedLevel"] | null,
   observed: TrainingLoadSummary["observedLevel"],
   isReturning = false
 ): ExperienceLevel {
   if (isReturning) return "returning";
-  if (goalLevel === null) return observed;
-  return CAUTION_RANK[goalLevel] <= CAUTION_RANK[observed] ? goalLevel : observed;
+  return observed;
 }
 
 export interface LevelConstraints {
@@ -269,7 +345,7 @@ function menuBodyLines(advice: string): string[] {
   const result: string[] = [];
   for (const rawLine of advice.split("\n")) {
     const line = rawLine.trim();
-    if (/強度の基準|調整ルール|補足|まとめ/.test(line)) break;
+    if (/メニュー全体の組み立て理由|強度の基準|調整ルール|補足|まとめ/.test(line)) break;
     if (line) result.push(line);
   }
   return result;
@@ -304,7 +380,7 @@ function parseDatedBlocks(advice: string): { date: string; text: string }[] {
   let current: { date: string; lines: string[] } | null = null;
   for (const rawLine of advice.split("\n")) {
     const line = rawLine.trim();
-    if (/強度の基準|調整ルール|補足|まとめ/.test(line)) break;
+    if (/メニュー全体の組み立て理由|強度の基準|調整ルール|補足|まとめ/.test(line)) break;
     const date = extractDatePrefix(line);
     if (date) {
       if (current) blocks.push({ date: current.date, text: current.lines.join("\n") });
@@ -329,6 +405,16 @@ function countQualityRuns(lines: string[]): number {
   return count;
 }
 
+function extractField(block: string, label: "内容" | "強度" | "理由"): string | null {
+  const pattern = new RegExp(`^\\s*[-*]?\\s*${label}\\s*[:：](.*)$`);
+  for (const line of block.split("\n")) {
+    const normalizedLine = line.replace(/\*\*/g, "");
+    const value = normalizedLine.match(pattern)?.[1]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
+
 export function findScheduleViolations(
   advice: string,
   requestedDateLines: string[]
@@ -344,9 +430,18 @@ export function findScheduleViolations(
       violations.push(`${date}のメニューがありません`);
       continue;
     }
+    const content = extractField(block, "内容");
+    const intensity = extractField(block, "強度");
+    const reason = extractField(block, "理由");
+    if (!content) violations.push(`${date}にメニューの内容がありません`);
+    if (!intensity) violations.push(`${date}にメニューの強度がありません`);
+    if (!reason) violations.push(`${date}にメニューの理由がありません`);
+
     if (requested.includes("※指定休養日")) {
-      const isExplicitRest = /完全休養|休養日|(?:^|[\s:：])休養(?:$|[\s。、])/m.test(block);
-      const containsExercise = /ジョグ|ラン|走|ウォーク|筋トレ|補強|クロストレーニング|自転車|バイク|スイム/i.test(block);
+      const isExplicitRest = content ? /完全休養|休養日|休養|オフ$/.test(content) : false;
+      const containsExercise = content
+        ? /ジョグ|ラン|走|ウォーク|筋トレ|補強|クロストレーニング|自転車|バイク|スイム/i.test(content)
+        : false;
       if (!isExplicitRest || containsExercise) {
         violations.push(`${date}は指定休養日ですが休養になっていません`);
       }
@@ -355,17 +450,39 @@ export function findScheduleViolations(
   return violations;
 }
 
+export function findExplanationViolations(advice: string): string[] {
+  return /メニュー全体の組み立て理由/.test(advice)
+    ? []
+    : ["メニュー全体の組み立て理由がありません"];
+}
+
+function blockPrescribedText(block: string): string {
+  const heading = block.split("\n")[0] ?? "";
+  const content = extractField(block, "内容");
+  const intensity = extractField(block, "強度");
+  if (content || intensity) return `${heading}\n${content ?? ""}\n${intensity ?? ""}`;
+  // 旧形式や整形崩れでは理由行を除き、見出し・内容行だけを検査する。
+  return block
+    .split("\n")
+    .filter((line) => !/(?:\*\*)?理由(?:\*\*)?\s*[:：]/.test(line))
+    .join("\n");
+}
+
 export function findAdviceSafetyViolations(
   advice: string,
   constraints: LevelConstraints,
   menuDayCount = 7
 ): string[] {
   const lines = actionableAdviceLines(advice);
-  const actionableText = lines.join("\n");
-  const violations: string[] = [];
-  const qualityLines = lines.filter((line) => QUALITY_PATTERN.test(line));
   const datedBlocks = parseDatedBlocks(advice);
-  const qualityBlocks = datedBlocks.filter((block) => QUALITY_PATTERN.test(actionableAdviceLines(block.text).join("\n")));
+  const prescribedText = datedBlocks.length > 0
+    ? datedBlocks.map((block) => blockPrescribedText(block.text)).join("\n")
+    : lines.join("\n");
+  const actionableText = prescribedText;
+  const violations: string[] = [];
+  const qualityLines = (datedBlocks.length > 0 ? prescribedText.split("\n") : lines)
+    .filter((line) => QUALITY_PATTERN.test(line));
+  const qualityBlocks = datedBlocks.filter((block) => hasActionableQuality(blockPrescribedText(block.text)));
   if (!constraints.allowIntervals && INTERVAL_PATTERN.test(actionableText)) {
     violations.push("インターバル系の練習が含まれています");
   }
