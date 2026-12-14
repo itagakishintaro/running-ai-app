@@ -43,5 +43,13 @@ export function describeGoal(g: GoalDoc): string {
   }
   const marathonLabel =
     g.marathonType === "full" ? "フルマラソン(42.195km)" : "ハーフマラソン(21.0975km)";
-  return `種目: ${marathonLabel}\n  現在のタイム: ${formatTime(g.currentTimeSec ?? 0)}\n  目標タイム: ${formatTime(g.targetTimeSec ?? 0)}`;
+  const currentTime =
+    typeof g.currentTimeSec === "number" && g.currentTimeSec > 0
+      ? formatTime(g.currentTimeSec)
+      : "未計測";
+  const targetTime =
+    typeof g.targetTimeSec === "number" && g.targetTimeSec > 0
+      ? formatTime(g.targetTimeSec)
+      : "未設定";
+  return `種目: ${marathonLabel}\n  現在のタイム: ${currentTime}\n  目標タイム: ${targetTime}`;
 }
