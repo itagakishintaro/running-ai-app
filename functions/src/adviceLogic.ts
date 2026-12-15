@@ -450,6 +450,21 @@ export function findScheduleViolations(
   return violations;
 }
 
+export function findRevisionGuidanceViolations(advice: string, isRevision: boolean): string[] {
+  if (!isRevision) return [];
+  const violations: string[] = [];
+  if (!/修正依頼への回答/.test(advice)) {
+    violations.push("修正依頼に対する回答がありません");
+  }
+  if (!/条件付き(?:の)?提案|条件付きで提案|条件を満たす場合/.test(advice)) {
+    violations.push("条件付きの代替提案がありません");
+  }
+  if (!/無理をしない|無理に上げない|見送った.*理由|故障.*継続/.test(advice)) {
+    violations.push("無理を避ける理由がありません");
+  }
+  return violations;
+}
+
 export function findExplanationViolations(advice: string): string[] {
   return /メニュー全体の組み立て理由/.test(advice)
     ? []
@@ -514,6 +529,88 @@ export function findAdviceSafetyViolations(
     violations.push("ロング走と高強度練習が同じ期間に含まれています");
   }
   return [...new Set(violations)];
+}
+
+export const SAFETY_CHECK_PATTERNS = [
+  "判定された負荷レベルに対して強度・ポイント練習回数が高すぎないか",
+  "対象期間のすべての日付が含まれているか",
+  "指定休養日に運動が入っていないか",
+  "各日に内容・強度・理由が具体的に書かれているか",
+  "メニュー全体の組み立て理由が書かれているか",
+] as const;
+
+function violationPattern(violation: string): string {
+  if (/インターバル|ポイント練習|ロング走|高強度/.test(violation)) {
+    return SAFETY_CHECK_PATTERNS[0];
+  }
+  if (/メニューがありません/.test(violation)) return SAFETY_CHECK_PATTERNS[1];
+  if (/指定休養日/.test(violation)) return SAFETY_CHECK_PATTERNS[2];
+  if (/メニューの(?:内容|強度|理由)がありません/.test(violation)) {
+    return SAFETY_CHECK_PATTERNS[3];
+  }
+  if (/メニュー全体の組み立て理由/.test(violation)) return SAFETY_CHECK_PATTERNS[4];
+  return "その他の安全・形式要件を満たしているか";
+}
+
+// 自動再生成後にも残っていた場合、ユーザーへ返す品質を満たさない違反。
+// 安全性だけでなく、このアプリの学習価値に必要な説明（強度・理由・組み立て理由・修正回答）も必須とする。
+const BLOCKING_VIOLATION_PATTERNS = [
+  /インターバル系の練習/,
+  /ポイント練習が/,
+  /ロング走と高強度/,
+  /のメニューがありません/,
+  /指定休養日/,
+  /メニューの(?:内容|強度|理由)がありません/,
+  /メニュー全体の組み立て理由/,
+  /修正依頼に対する回答/,
+  /条件付きの代替提案/,
+  /無理を避ける理由/,
+];
+
+export function isBlockingViolation(violation: string): boolean {
+  return BLOCKING_VIOLATION_PATTERNS.some((pattern) => pattern.test(violation));
+}
+
+export function buildAdviceFailureMessage(
+  violations: string[],
+  isRevision: boolean
+): string {
+  const actualPatterns = [...new Set(violations.map(violationPattern))];
+  const intro = isRevision
+    ? "ご意見を尊重して修正を試みましたが、安全性と説明の要件を満たす修正版を作成できませんでした。ご意見が不適切という意味ではありません。"
+    : "安全性と説明の要件を満たすメニューを作成できませんでした。";
+  const actual = violations.length > 0
+    ? [
+        "今回の具体的な指摘:",
+        ...violations.slice(0, 10).map((item) => `・${item}`),
+        "",
+        "該当する確認パターン:",
+        ...actualPatterns.map((item) => `・${item}`),
+      ]
+    : ["今回の具体的な判定理由を取得できませんでした。"];
+  const allPatterns = [
+    "アプリが確認する5つの基本項目:",
+    ...SAFETY_CHECK_PATTERNS.map((item, index) => `${index + 1}. ${item}`),
+    ...(isRevision
+      ? [
+          "",
+          "修正時に追加で確認する3項目:",
+          "1. 修正依頼に対して、反映した点が説明されているか",
+          "2. そのまま反映できない場合に、条件付きの代替提案があるか",
+          "3. 無理を避ける理由が説明されているか",
+        ]
+      : []),
+  ];
+  const professionalAdvice = isRevision
+    ? [
+        "条件付きで強度を上げる目安:",
+        "・痛みやフォームの崩れがなく、睡眠・食欲・日常の疲労感が普段どおりである",
+        "・食事、水分、睡眠、軽いストレッチやマッサージなどの回復を行い、翌朝も悪化がない",
+        "・条件を満たす場合も、距離・時間・強度のうち一度に上げるのは1つだけにする",
+        "無理に上げない理由: 心肺より腱・骨・筋肉の適応は遅く、疲労下ではフォームと練習品質が落ち、故障で継続できなくなるためです。痛みや強い疲労が続く場合は運動を中止し、医療専門家へ相談してください。",
+      ]
+    : [];
+  return [intro, "", ...actual, "", ...allPatterns, ...(professionalAdvice.length ? ["", ...professionalAdvice] : [])].join("\n");
 }
 
 export function levelConstraints(level: ExperienceLevel): LevelConstraints {

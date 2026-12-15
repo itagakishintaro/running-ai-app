@@ -329,7 +329,7 @@ export function Advice() {
       </Button>
 
       {error && (
-        <div role="alert" aria-live="assertive" className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700 mb-4">
+        <div role="alert" aria-live="assertive" className="whitespace-pre-line bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-700 mb-4">
           {error}
         </div>
       )}
@@ -377,8 +377,20 @@ export function Advice() {
                 「軽すぎる／きつすぎる」に加え、変えたい曜日・距離・時間を書くと具体的に調整できます（{revisionFeedback.length}/1000文字）。
               </p>
             </Field>
+            <details className="rounded-xl bg-gray-50 px-3 py-2 text-sm text-gray-600">
+              <summary className="cursor-pointer font-medium text-gray-700">
+                修正版を作れない場合に確認する5項目
+              </summary>
+              <ol className="list-decimal pl-5 mt-2 space-y-1">
+                <li>判定された負荷レベルに対して強度やポイント練習回数が高すぎないか</li>
+                <li>対象期間のすべての日付が含まれているか</li>
+                <li>指定休養日に運動が入っていないか</li>
+                <li>各日に内容・強度・理由が具体的に書かれているか</li>
+                <li>メニュー全体の組み立て理由が書かれているか</li>
+              </ol>
+            </details>
             {revisionError && (
-              <div role="alert" aria-live="assertive" className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+              <div role="alert" aria-live="assertive" className="whitespace-pre-line bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
                 {revisionError}
               </div>
             )}

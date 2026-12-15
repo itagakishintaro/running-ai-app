@@ -7,12 +7,15 @@ import { describeGoal, GoalDoc } from "./goalLabel";
 import { addDays, calcAge, jstToday } from "./jstDate";
 import {
   AdviceInput,
+  buildAdviceFailureMessage,
   buildMenuDateLines,
   computeEffectiveLevel,
   findAdviceSafetyViolations,
   findExplanationViolations,
+  findRevisionGuidanceViolations,
   findScheduleViolations,
   inferGoalLevel,
+  isBlockingViolation,
   isIsoDateString,
   levelConstraints,
   levelLabel,
@@ -257,7 +260,12 @@ ${planInput.athleteFeedback || "（未入力。疲労や痛みを推測しない
 
 ${isRevision ? `【表示中メニューへの修正依頼】
 ${planInput.revisionFeedback}
-上の表示中メニューを土台に、同じ対象日・指定休養日を維持して修正版を作ること。修正依頼を反映しつつ、安全制約を超えないこと。「軽すぎる」場合は、まず総量・継続時間・安全な流しのいずれか1つを段階的に上げ、いきなり高強度を追加しない。「きつすぎる」場合は、距離・時間・強度の順に必要な項目を下げる。各日の理由には、元メニューから何をなぜ変えたかも短く示す。
+上の表示中メニューを土台に、同じ対象日・指定休養日を維持して修正版を作ること。ユーザーの意見を最初から否定せず、可能な範囲を具体的に反映すること。「軽すぎる」場合は、まず総量・継続時間・安全な流しのいずれか1つを段階的に上げ、いきなり高強度を追加しない。「きつすぎる」場合は、距離・時間・強度の順に必要な項目を下げる。
+日別メニューの後に「修正依頼への回答」という見出しを必ず置き、次を明記すること:
+- **反映した点:** ユーザーの意見をどこへ反映したか
+- **条件付きの提案:** 食事・水分・睡眠・軽いストレッチやマッサージ等の回復に努め、痛み、睡眠、食欲、日常の疲労感、フォームを客観的に確認したうえで、どの条件なら何を増減してよいか
+- **見送った点と理由:** 安全上そのまま反映できない希望と、無理をしない方がよい生理学的・継続性の理由
+条件付きの提案では、条件を満たす場合も距離・時間・強度のうち一度に変えるのは1つにする。痛みや強い疲労がある場合は増量せず、持続・悪化する痛みは医療専門家への相談を勧める。
 ` : ""}
 【現在の体調】${planInput.condition}
 ${conditionGuidance(planInput.condition)}
@@ -287,8 +295,11 @@ ${menuDateList}
 - 走行量の増加率を一律の「10%ルール」で断定しない。最近耐えられた負荷、疲労、痛み、生活状況に応じて保守的に調整し、回復週も使う。
 - 痛み、疲労蓄積、睡眠不良、体調不良の記述があれば強度を外し、休養または短いイージーへ変更する。持続・悪化する痛みには医療専門家への相談を短く勧める。
 - 休養日は後日の埋め合わせをさせない。前回メニューがきつかったというフィードバックがあれば、次の計画を明確に軽くする。
+- ユーザーの希望を尊重し、安全上そのまま反映できない場合も単に拒否しない。客観的な体調条件を示した条件付き代替案と、無理を避ける理由を説明する。
+- 強度を上げる条件は、痛みやフォームの崩れがない、睡眠・食欲・日常の疲労感が普段どおり、回復行動後の翌朝に悪化がないことを基本にする。条件を満たしても一度に変える負荷要素は1つだけにする。
+- 無理を避ける理由として、心肺より腱・骨・筋肉の適応が遅いこと、疲労下ではフォームと練習品質が落ちること、故障すると継続的な総量を確保できないことを、ユーザーが学べる言葉で説明する。
 
-Markdownでメニュー本体から始めてください。各日は日付見出しの直下に「内容」「強度」「理由」を明記し、それぞれ1〜2行で書いてください。その後に「メニュー全体の組み立て理由」を3〜5行、最後の「強度の基準」「調整ルール」を各2〜3行で書き、全体を2800字以内にしてください。`;
+Markdownでメニュー本体から始めてください。各日は日付見出しの直下に「内容」「強度」「理由」を明記し、それぞれ1〜2行で書いてください。その後に「メニュー全体の組み立て理由」を3〜5行、修正時は「修正依頼への回答」を4〜8行、最後の「強度の基準」「調整ルール」を各2〜3行で書き、全体を3200字以内にしてください。`;
 
     const client = new Anthropic({ apiKey: anthropicApiKey.value() });
     const createResponse = (messages: Anthropic.MessageParam[]) => client.messages.create({
@@ -326,10 +337,11 @@ Markdownでメニュー本体から始めてください。各日は日付見出
       ...findAdviceSafetyViolations(advice, constraints, menuDayCount),
       ...findScheduleViolations(advice, menuDateLines),
       ...findExplanationViolations(advice),
+      ...findRevisionGuidanceViolations(advice, isRevision),
     ];
 
-    // 初心者・再開期向けの禁止メニューが混入した場合は、一度だけ自動修正させる。
-    // 2回目も制約違反なら、危険なメニューをユーザーに返さずエラーにする。
+    // 生成結果に安全性・日付・説明の不足があれば、具体的な理由を渡して一度だけ自動修正する。
+    // 2回目も要件を満たさなければ、該当パターンと条件付き代替案をユーザーへ返す。
     if (violations.length > 0) {
       logger.warn("getTrainingAdvice: regenerating unsafe advice", {
         effectiveLevel,
@@ -341,8 +353,11 @@ Markdownでメニュー本体から始めてください。各日は日付見出
         {
           role: "user",
           content:
-            `このメニューは安全制約に違反しています: ${violations.join("、")}。` +
-            "対象レベルの厳守ルールに従い、禁止された練習名を注意書きにも含めず、メニュー全体を作り直してください。",
+            `次の要件を満たしていません: ${violations.join("、")}。` +
+            "指摘された各項目を具体的に修正し、日付・指定休養日・内容・強度・理由・メニュー全体の組み立て理由を保った完全なメニューを作り直してください。" +
+            (isRevision
+              ? "ユーザーの修正希望を尊重し、反映できる点、条件付きで提案できる点、見送る点と無理を避ける理由も明記してください。"
+              : ""),
         },
       ]);
       advice = extractAdvice(response);
@@ -350,16 +365,27 @@ Markdownでメニュー本体から始めてください。各日は日付見出
         ...findAdviceSafetyViolations(advice, constraints, menuDayCount),
         ...findScheduleViolations(advice, menuDateLines),
         ...findExplanationViolations(advice),
+        ...findRevisionGuidanceViolations(advice, isRevision),
       ];
-      if (violations.length > 0) {
+      // 自動修正後にも、安全性または学習に必要な説明の違反が残る場合は保存しない。
+      // 具体的な違反、5つの基本確認、修正時の条件付き代替案をユーザーへ返す。
+      const blockingViolations = violations.filter(isBlockingViolation);
+      if (blockingViolations.length > 0) {
         logger.error("getTrainingAdvice: unsafe advice after regeneration", {
+          effectiveLevel,
+          violations: blockingViolations,
+        });
+        throw new HttpsError(
+          "failed-precondition",
+          buildAdviceFailureMessage(blockingViolations, isRevision),
+          { violations: blockingViolations }
+        );
+      }
+      if (violations.length > 0 && blockingViolations.length === 0) {
+        logger.warn("getTrainingAdvice: serving menu with non-blocking diagnostics", {
           effectiveLevel,
           violations,
         });
-        throw new HttpsError(
-          "internal",
-          "安全基準を満たすメニューを生成できませんでした。もう一度お試しください"
-        );
       }
     }
 

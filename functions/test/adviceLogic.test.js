@@ -1,12 +1,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  buildAdviceFailureMessage,
   buildMenuDateLines,
   computeEffectiveLevel,
   findAdviceSafetyViolations,
   findExplanationViolations,
+  findRevisionGuidanceViolations,
   findScheduleViolations,
   inferGoalLevel,
+  isBlockingViolation,
   levelConstraints,
   normalizeAdviceInput,
   recommendWeeklyVolumeRange,
@@ -312,6 +315,48 @@ test("reason text mentioning prior quality work is not counted as another sessio
       7
     ).some((item) => item.includes("インターバル"))
   );
+});
+
+test("revision guidance explains conditions and reasons", () => {
+  const complete = `
+## 修正依頼への回答
+- 反映した点: ジョグを延長
+- 条件付きの提案: 痛みがなく睡眠が普段どおりの条件を満たす場合に流しを追加
+- 見送った点と理由: 無理に上げない。故障すると継続できないため
+`;
+  assert.deepEqual(findRevisionGuidanceViolations(complete, true), []);
+  assert.deepEqual(findRevisionGuidanceViolations("", false), []);
+  assert.equal(findRevisionGuidanceViolations("修正しました", true).length, 3);
+});
+
+test("required safety and learning violations are blocking", () => {
+  assert.equal(isBlockingViolation("インターバル系の練習が含まれています"), true);
+  assert.equal(isBlockingViolation("ポイント練習が週あたり上限0回を超えています"), true);
+  assert.equal(isBlockingViolation("ロング走と高強度練習が同じ期間に含まれています"), true);
+  assert.equal(isBlockingViolation("2026-12-18のメニューがありません"), true);
+  assert.equal(isBlockingViolation("2026-12-18は指定休養日ですが休養になっていません"), true);
+  assert.equal(isBlockingViolation("2026-12-18にメニューの内容がありません"), true);
+  assert.equal(isBlockingViolation("2026-12-18にメニューの強度がありません"), true);
+  assert.equal(isBlockingViolation("2026-12-18にメニューの理由がありません"), true);
+  assert.equal(isBlockingViolation("メニュー全体の組み立て理由がありません"), true);
+  assert.equal(isBlockingViolation("修正依頼に対する回答がありません"), true);
+  assert.equal(isBlockingViolation("条件付きの代替提案がありません"), true);
+  assert.equal(isBlockingViolation("無理を避ける理由がありません"), true);
+});
+
+test("failure message names actual and all five check patterns", () => {
+  const message = buildAdviceFailureMessage([
+    "ポイント練習が週あたり上限0回を超えています",
+    "2026-12-02にメニューの理由がありません",
+  ], true);
+  assert.match(message, /ご意見を尊重/);
+  assert.match(message, /今回の具体的な指摘/);
+  assert.match(message, /2026-12-02にメニューの理由がありません/);
+  assert.match(message, /該当する確認パターン/);
+  assert.match(message, /アプリが確認する5つの基本項目/);
+  assert.match(message, /修正時に追加で確認する3項目/);
+  assert.match(message, /条件付きで強度を上げる目安/);
+  assert.match(message, /腱・骨・筋肉/);
 });
 
 test("overall plan explanation is required", () => {
